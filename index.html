@@ -1,0 +1,1286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!--
+  SECURITY (static page published on GitHub Pages):
+  - Strict CSP: nothing is loaded from outside; only this file's style block and
+    script block may run, identified by SHA-256 hash. If you edit the CSS or JS,
+    recompute both hashes in the policy below — otherwise the browser blocks
+    the changed block.
+  - Trusted Types: prevents innerHTML/eval and other HTML injection sinks.
+  - No forms, cookies, storage, network requests or user data.
+-->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-PKdoVgLAuVy0ZJTOX69H4K0HTk90TLncHkU8yt/LyDg='; style-src 'sha256-UhB6WlBPEgb7w5LWmCEZgON1nQVoNxsiz10IpBpS4YQ='; img-src 'none'; font-src 'none'; connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; manifest-src 'none'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Anatomy of Post-Exploitation — Visual Explainer (Lab)</title>
+<!--
+  Educational visual explainer of the post-exploitation chain.
+  DEFENSIVE study material: animated conceptual diagram, no commands,
+  no offensive code and no payloads. Single file, no external dependencies.
+-->
+<style>
+/* =========================================================
+   1. DESIGN TOKENS
+   ========================================================= */
+:root{
+  --bg:#060a10; --panel:#0c1520; --panel2:#0f1b29;
+  --line:#1b2b3c; --line2:#25405a;
+  --txt:#d4e6f4; --muted:#7f97ad; --dim:#4f667b;
+  --cyan:#22d3ee; --green:#3df5a6; --atk:#ff6b5e; --warn:#ffb547; --bad:#ff3b5c;
+  --mono: ui-monospace, "Cascadia Mono", "JetBrains Mono", Consolas, "Liberation Mono", monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --accent: var(--atk);           /* changes with the selected view */
+}
+body[data-mode="def"]{ --accent: var(--green); }
+
+*{ box-sizing:border-box; }
+html,body{ margin:0; }
+body{
+  background:
+    radial-gradient(1100px 560px at 75% -10%, rgba(34,211,238,.09), transparent 60%),
+    radial-gradient(800px 500px at -10% 110%, rgba(61,245,166,.05), transparent 60%),
+    var(--bg);
+  color:var(--txt); font:15px/1.55 var(--sans);
+  min-height:100vh; padding-bottom:72px;   /* room for the fixed footer */
+}
+/* subtle "SOC" grid in the background */
+body::before{
+  content:""; position:fixed; inset:0; pointer-events:none; z-index:0;
+  background-image:
+    linear-gradient(rgba(34,211,238,.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(34,211,238,.035) 1px, transparent 1px);
+  background-size:32px 32px;
+}
+.wrap{ position:relative; z-index:1; max-width:1280px; margin:0 auto; padding:20px 20px 0; }
+button{ font:inherit; }
+:focus-visible{ outline:2px solid var(--cyan); outline-offset:2px; }
+
+/* =========================================================
+   2. HEADER AND CONTROLS
+   ========================================================= */
+.top{ display:flex; flex-wrap:wrap; gap:16px; align-items:center; justify-content:space-between; }
+.brand{ display:flex; gap:14px; align-items:center; }
+.logo{
+  width:44px; height:44px; border-radius:12px; display:grid; place-items:center;
+  font-size:22px; color:var(--cyan); background:rgba(34,211,238,.08);
+  border:1px solid rgba(34,211,238,.35); box-shadow:0 0 18px rgba(34,211,238,.18) inset;
+}
+h1{ margin:0; font-size:22px; letter-spacing:.3px; }
+.sub{ margin:2px 0 0; color:var(--muted); font-size:13.5px; }
+.controls{ display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+
+.pill{
+  font:600 11.5px var(--mono); letter-spacing:.6px; padding:6px 10px; border-radius:999px;
+  color:var(--green); border:1px solid rgba(61,245,166,.35); background:rgba(61,245,166,.06);
+}
+.btn{
+  font:600 13px var(--mono); color:var(--txt); background:var(--panel2);
+  border:1px solid var(--line2); border-radius:9px; padding:8px 13px; cursor:pointer;
+  transition:border-color .2s, background .2s, color .2s;
+}
+.btn:hover{ border-color:var(--cyan); color:#fff; }
+.btn:disabled{ opacity:.35; cursor:not-allowed; border-color:var(--line2); }
+.btn.primary{ color:#00131a; background:var(--cyan); border-color:var(--cyan); }
+.btn.primary:hover{ background:#5be3f6; }
+.btn.primary.playing{ background:transparent; color:var(--cyan); }
+.btn.ghost{ background:transparent; }
+
+/* view switch (Attacker / Defender) */
+.seg{ display:inline-flex; padding:3px; gap:3px; border-radius:11px; background:#08101a; border:1px solid var(--line2); }
+.seg button{
+  font:600 12.5px var(--mono); border:0; border-radius:8px; padding:7px 11px;
+  background:transparent; color:var(--muted); cursor:pointer; transition:all .2s;
+}
+.seg button.atk[aria-pressed="true"]{ color:var(--atk); background:rgba(255,107,94,.13); box-shadow:inset 0 0 0 1px rgba(255,107,94,.55); }
+.seg button.def[aria-pressed="true"]{ color:var(--green); background:rgba(61,245,166,.11); box-shadow:inset 0 0 0 1px rgba(61,245,166,.5); }
+
+.mode-note{
+  margin:12px 0 0; font-size:13px; color:var(--muted);
+  border-left:3px solid var(--accent); padding:4px 10px; background:rgba(255,255,255,.015);
+}
+.mode-note b{ color:var(--accent); }
+
+/* =========================================================
+   3. CLICKABLE TIMELINE
+   ========================================================= */
+.timeline{ position:relative; margin-top:18px; }
+.tl-track{
+  position:absolute; top:17px; left:calc(100%/12); right:calc(100%/12);
+  height:3px; background:var(--line); border-radius:3px; overflow:hidden;
+}
+.tl-fill{ height:100%; width:0; background:linear-gradient(90deg, var(--cyan), var(--accent)); transition:width .5s ease; }
+.tl{ list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(6,1fr); position:relative; }
+.tl-step{
+  width:100%; background:none; border:0; color:var(--muted); cursor:pointer;
+  display:flex; flex-direction:column; align-items:center; gap:7px; padding:0 4px;
+}
+.tl-step .dot{
+  width:37px; height:37px; border-radius:50%; display:grid; place-items:center;
+  font:700 14px var(--mono); background:var(--panel); border:2px solid var(--line2);
+  transition:all .25s;
+}
+.tl-step .tl-label{ font:600 12px var(--mono); text-align:center; line-height:1.25; }
+.tl-step:hover .dot{ border-color:var(--cyan); color:var(--cyan); }
+.tl-step.done .dot{ border-color:var(--cyan); color:var(--cyan); background:rgba(34,211,238,.08); }
+.tl-step.active .dot{
+  border-color:var(--accent); color:#fff; background:var(--accent);
+  box-shadow:0 0 0 5px rgba(255,255,255,.04), 0 0 20px var(--accent);
+}
+body[data-mode="def"] .tl-step.active .dot{ color:#00170d; }
+.tl-step.active .tl-label{ color:var(--txt); }
+
+/* =========================================================
+   4. MAIN LAYOUT: SCENE + SIDE PANEL
+   ========================================================= */
+.layout{ display:grid; grid-template-columns:minmax(0,1fr) 380px; gap:18px; margin-top:18px; align-items:start; }
+.card{
+  background:linear-gradient(180deg, var(--panel), #0a121c);
+  border:1px solid var(--line); border-radius:14px; overflow:hidden;
+  box-shadow:0 10px 40px rgba(0,0,0,.35);
+}
+.card-head{
+  display:flex; justify-content:space-between; align-items:center; gap:10px;
+  padding:11px 14px; border-bottom:1px solid var(--line);
+}
+.eyebrow{ font:700 11px var(--mono); letter-spacing:1.2px; color:var(--accent); margin-right:8px; }
+.card-head strong{ font-size:15px; }
+.mode-chip{
+  font:700 10.5px var(--mono); letter-spacing:.8px; padding:4px 8px; border-radius:6px; margin-left:8px;
+  color:var(--accent); border:1px solid var(--accent); vertical-align:middle;
+}
+.svg-wrap{ background:radial-gradient(600px 300px at 50% 55%, rgba(34,211,238,.05), transparent 70%), #060c14; }
+#scene{ display:block; width:100%; height:auto; }
+
+.feed-head{
+  display:flex; justify-content:space-between; padding:7px 14px;
+  font:700 10.5px var(--mono); letter-spacing:1.2px; color:var(--dim);
+  border-top:1px solid var(--line); background:#070d15;
+}
+.feed{
+  list-style:none; margin:0; padding:8px 14px; height:128px; overflow:auto;
+  font:12px/1.65 var(--mono); background:#050a10; color:var(--muted);
+}
+.feed li{ animation:feedIn .3s ease; }
+.feed .ts{ color:var(--dim); margin-right:9px; }
+.feed .atk{ color:#ff9a90; } .feed .def{ color:var(--green); }
+.feed .warn{ color:var(--warn); } .feed .info{ color:#9fc3db; }
+@keyframes feedIn{ from{ opacity:0; transform:translateX(-6px); } }
+
+.nav{ display:flex; justify-content:space-between; align-items:center; gap:10px; padding:11px 14px; border-top:1px solid var(--line); }
+.counter{ font:700 13px var(--mono); color:var(--muted); }
+
+/* ---------- side panel ---------- */
+.panel{ padding:18px 18px 20px; position:sticky; top:14px; }
+.p-phase{ font:700 11px var(--mono); letter-spacing:1.2px; color:var(--accent); }
+.panel h2{ margin:4px 0 8px; font-size:21px; }
+.tags{ display:flex; flex-wrap:wrap; gap:6px; }
+.tag{
+  font:600 10.5px var(--mono); padding:3px 7px; border-radius:6px;
+  color:#9fc3db; background:rgba(34,211,238,.06); border:1px solid rgba(34,211,238,.22);
+}
+.tags-cap{ font:600 10px var(--mono); color:var(--dim); letter-spacing:.8px; margin:10px 0 5px; }
+.p-sec{ margin-top:16px; }
+.p-sec h3{
+  margin:0 0 6px; font:700 12px var(--mono); letter-spacing:1px; text-transform:uppercase; color:var(--muted);
+  display:flex; align-items:center; gap:8px;
+}
+.p-sec h3 .k{
+  width:20px; height:20px; border-radius:6px; display:grid; place-items:center; font-size:11px;
+  color:#00131a; background:var(--cyan);
+}
+.p-sec.what h3 .k{ background:var(--accent); }
+.p-sec.mit h3 .k{ background:var(--green); color:#00170d; }
+.p-sec p{ margin:0; font-size:14px; color:#c3d6e6; }
+.p-sec ul{ margin:0; padding:0; list-style:none; display:grid; gap:7px; }
+.mit li{
+  padding:8px 10px; border-radius:9px; border:1px solid var(--line); background:rgba(255,255,255,.015);
+  font-size:13.5px; transition:all .3s;
+}
+.mit li b{ display:block; font-size:13.5px; }
+.mit li span{ color:var(--muted); font-size:12.5px; }
+.mit li.on{
+  border-color:rgba(61,245,166,.6); background:rgba(61,245,166,.07);
+  box-shadow:0 0 0 1px rgba(61,245,166,.15), 0 0 18px rgba(61,245,166,.08);
+}
+.mit li.on b{ color:var(--green); }
+.mit li.on b::after{
+  content:"◆ blocks this phase"; float:right; font:700 10px var(--mono); letter-spacing:.5px;
+  color:#00170d; background:var(--green); padding:2px 6px; border-radius:5px; margin-left:6px;
+}
+.sig li{ font-size:13px; color:#a9c0d3; padding-left:16px; position:relative; }
+.sig li::before{ content:"›"; position:absolute; left:2px; color:var(--cyan); font-weight:700; }
+
+/* =========================================================
+   5. FIXED FOOTER
+   ========================================================= */
+.footer{
+  position:fixed; left:0; right:0; bottom:0; z-index:20;
+  background:rgba(6,10,16,.93); backdrop-filter:blur(6px);
+  border-top:1px solid rgba(255,181,71,.4);
+  color:var(--warn); font:600 13px var(--mono); text-align:center; padding:13px 16px;
+}
+
+/* =========================================================
+   6. SVG STYLES (ANIMATED SCENE)
+   ========================================================= */
+#scene text{ font-family:var(--mono); }
+/* color "tones": every element uses currentColor */
+.c-atk{ color:var(--atk); } .c-def{ color:var(--green); } .c-bad{ color:var(--bad); }
+.c-info{ color:var(--cyan); } .c-warn{ color:var(--warn); } .c-muted{ color:var(--muted); }
+
+.actor-box{ fill:#0a1420; stroke-width:1.5; }
+.attacker .actor-box{ stroke:rgba(255,107,94,.55); }
+.victim .actor-box{ stroke:rgba(34,211,238,.55); }
+.actor-title{ font-size:14px; font-weight:700; text-anchor:middle; }
+.attacker .actor-title{ fill:#ff9a90; } .victim .actor-title{ fill:#8ee9f7; }
+.actor-sub{ font-size:10.5px; fill:var(--dim); text-anchor:middle; }
+.screen{ fill:#050b12; stroke:rgba(255,107,94,.25); }
+.term rect{ fill:rgba(255,107,94,.28); }
+.term .cur{ fill:var(--atk); animation:blinkSoft 1s steps(1) infinite; }
+.stand{ fill:#1a2634; }
+.desk{ fill:#071725; stroke:rgba(34,211,238,.22); }
+.desk-ico{ fill:none; stroke:rgba(34,211,238,.22); }
+.taskbar{ fill:#0c2234; } .start{ fill:rgba(34,211,238,.45); }
+.net{ stroke:#2a4660; stroke-width:2; stroke-dasharray:3 5; }
+.net-node{ fill:#0a1420; stroke:#2f5675; stroke-width:1.5; }
+.net-label{ font-size:10.5px; fill:var(--dim); text-anchor:middle; }
+.caption{ font-size:15px; font-weight:700; text-anchor:middle; fill:currentColor; letter-spacing:.4px; }
+
+.lbl{ fill:currentColor; font-size:11px; text-anchor:middle; }
+.lbl.small{ font-size:10.5px; }
+.lbl.left{ text-anchor:start; }
+
+.ico use{ filter:url(#glow); }
+.ico-in{ transform-box:fill-box; transform-origin:center; }
+.ico.denied{ color:var(--bad); opacity:.55; }
+.blink .ico-in{ animation:blinkHard .55s linear infinite; }
+.spin use{ transform-box:fill-box; transform-origin:center; animation:spin 3.2s linear infinite; }
+.scan .ico-in{ animation:scan 1.3s ease-in-out infinite; }
+
+.packet circle{ fill:currentColor; filter:url(#glow); }
+.packet .halo{ opacity:.22; }
+
+.session{ stroke:var(--atk); stroke-width:2.6; stroke-dasharray:10 6; fill:none; animation:flow .7s linear infinite; filter:url(#glow); }
+.session.thin{ stroke-width:1.6; }
+.session.cut{ stroke:var(--bad); animation:none; stroke-dasharray:2 6; }
+
+.chip rect{ fill:#0c1a28; stroke:currentColor; stroke-width:1.3; }
+.chip text{ fill:currentColor; font-size:10.5px; text-anchor:middle; }
+.chip.infected{ color:var(--warn); }
+.chip.infected rect{ filter:url(#glow); stroke-width:1.8; }
+.chip.quarantine{ color:var(--bad); opacity:.55; }
+.chip.quarantine rect{ stroke-dasharray:4 3; }
+
+.badge rect{ fill:rgba(4,9,15,.94); stroke:currentColor; stroke-width:1.3; }
+.badge text{ fill:currentColor; font-size:10.5px; font-weight:700; text-anchor:middle; letter-spacing:.3px; }
+
+.ringfx circle{ fill:none; stroke:currentColor; stroke-width:2; transform-box:fill-box; transform-origin:center; }
+.radar circle{ fill:none; stroke:currentColor; stroke-width:1.5; transform-box:fill-box; transform-origin:center; animation:radar 1.8s ease-out infinite; opacity:0; }
+
+.meter-bg{ fill:#06101a; stroke:#2a4660; }
+.meter-fill{ fill:url(#gradMeter); transform-box:fill-box; transform-origin:50% 100%; }
+.meter-fill.max{ filter:url(#glow); }
+.meter-lbl{ font-size:10.5px; text-anchor:end; fill:var(--muted); transition:fill .3s; }
+.meter-lbl.hit{ fill:var(--atk); font-weight:700; }
+.meter-lbl.safe{ fill:var(--green); font-weight:700; }
+.tick{ stroke:#2a4660; }
+.lock-bg{ fill:#081521; stroke:currentColor; stroke-width:1.5; }
+.bypass{ fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; filter:url(#glow); }
+.beam{ stroke:var(--green); stroke-width:1.5; stroke-dasharray:3 4; }
+
+.overlay .ov{ fill:rgba(2,5,9,.95); stroke:rgba(255,181,71,.35); }
+.bar-bg{ fill:#132233; }
+.bar{ fill:var(--warn); transform-box:fill-box; transform-origin:0 50%; }
+
+@keyframes flow{ to{ stroke-dashoffset:-32; } }
+@keyframes spin{ to{ transform:rotate(360deg); } }
+@keyframes radar{ 0%{ transform:scale(.4); opacity:.9; } 100%{ transform:scale(2.8); opacity:0; } }
+@keyframes blinkHard{ 0%,45%{ opacity:1; } 50%,95%{ opacity:.15; } }
+@keyframes blinkSoft{ 50%{ opacity:0; } }
+@keyframes scan{ 50%{ opacity:.45; } }
+
+/* =========================================================
+   7. RESPONSIVE
+   ========================================================= */
+@media (max-width: 1000px){
+  .layout{ grid-template-columns:1fr; }
+  .panel{ position:static; }
+}
+@media (max-width: 620px){
+  .wrap{ padding:14px 12px 0; }
+  h1{ font-size:18px; }
+  .tl-step .tl-label{ font-size:10px; }
+  .tl-step .dot{ width:31px; height:31px; font-size:12px; }
+  .tl-track{ top:14px; }
+  .seg button{ padding:6px 8px; font-size:11.5px; }
+  .footer{ font-size:11.5px; padding:10px; }
+}
+@media (prefers-reduced-motion: reduce){
+  .session, .spin use, .radar circle, .term .cur{ animation:none !important; }
+  .radar circle{ opacity:.4; }
+}
+</style>
+</head>
+
+<body data-mode="atk">
+<div class="wrap">
+
+  <!-- ===================== HEADER ===================== -->
+  <header class="top">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">◈</div>
+      <div>
+        <h1>Anatomy of post-exploitation</h1>
+        <p class="sub">Interactive visual explainer · from the lure click to persistence — and how to stop each phase</p>
+      </div>
+    </div>
+    <div class="controls">
+      <span class="pill" title="Exercise run on VMs in a host-only network, with no internet access">● ISOLATED LAB · host-only</span>
+      <div class="seg" role="group" aria-label="Point of view">
+        <button type="button" id="mAtk" class="atk" aria-pressed="true">⚔ Attacker View</button>
+        <button type="button" id="mDef" class="def" aria-pressed="false">⛨ Defender View</button>
+      </div>
+      <button type="button" id="btnPlay" class="btn primary">▶ Play all</button>
+    </div>
+  </header>
+  <p class="mode-note" id="modeNote"></p>
+
+  <!-- ===================== TIMELINE ===================== -->
+  <nav class="timeline" aria-label="Attack chain phases">
+    <div class="tl-track"><div class="tl-fill" id="tlFill"></div></div>
+    <ol class="tl" id="tl"></ol>
+  </nav>
+
+  <!-- ===================== SCENE + PANEL ===================== -->
+  <main class="layout">
+    <section class="card" aria-label="Animated scene">
+      <div class="card-head">
+        <div><span class="eyebrow" id="cardPhase">PHASE 1/6</span><strong id="cardTitle"></strong><span class="mode-chip" id="modeChip"></span></div>
+        <button type="button" class="btn ghost" id="btnReplay" title="Replay this phase's animation">↻ Replay</button>
+      </div>
+
+      <div class="svg-wrap">
+        <svg id="scene" viewBox="0 0 800 400" role="img" aria-labelledby="sceneDesc">
+          <desc id="sceneDesc">Animated diagram: Attacker on the left and Victim on the right, connected by a lab network.</desc>
+          <defs>
+            <!-- neon glow (userSpaceOnUse region: horizontal lines have a zero-height bbox) -->
+            <filter id="glow" filterUnits="userSpaceOnUse" x="-100" y="-100" width="1000" height="600">
+              <feGaussianBlur stdDeviation="2.4" result="b"/>
+              <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+            </filter>
+            <linearGradient id="gradMeter" x1="0" y1="1" x2="0" y2="0">
+              <stop offset="0" stop-color="#22d3ee"/>
+              <stop offset=".5" stop-color="#ffb547"/>
+              <stop offset="1" stop-color="#ff3b5c"/>
+            </linearGradient>
+
+            <!-- generic icons (stroke in currentColor) -->
+            <symbol id="i-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M6 2h8l4 4v16H6z"/><path d="M14 2v4h4"/><path d="M9 12h6M9 16h6"/>
+            </symbol>
+            <symbol id="i-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>
+            </symbol>
+            <symbol id="i-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>
+            </symbol>
+            <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>
+            </symbol>
+            <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+            </symbol>
+            <symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7"/>
+              <path stroke-width="3" d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>
+            </symbol>
+            <symbol id="i-wall" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="4" width="18" height="16" rx="1.5"/>
+              <path d="M3 9.3h18M3 14.6h18M9 4v5.3M15 4v5.3M6 9.3v5.3M12 9.3v5.3M18 9.3v5.3M9 14.6V20M15 14.6V20"/>
+            </symbol>
+            <symbol id="i-cursor" viewBox="0 0 24 24">
+              <path d="M4 3l15 7.5-6.2 1.8L10 19z" fill="currentColor" stroke="#060c14" stroke-width="1.2" stroke-linejoin="round"/>
+            </symbol>
+            <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.8-4.8"/>
+            </symbol>
+            <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">
+              <path d="M6 6l12 12M18 6L6 18"/>
+            </symbol>
+            <symbol id="i-power" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <path d="M12 3v8"/><path d="M6.3 7a8 8 0 1 0 11.4 0"/>
+            </symbol>
+          </defs>
+
+          <!-- ===== Base scene (static) ===== -->
+          <g id="base">
+            <!-- lab network -->
+            <line class="net" x1="220" y1="210" x2="540" y2="210"/>
+            <circle class="net-node" cx="380" cy="210" r="6"/>
+            <text class="net-label" x="380" y="246">host-only network (no internet)</text>
+
+            <!-- Attacker -->
+            <g class="actor attacker">
+              <text class="actor-title" x="125" y="96">Attacker (Kali)</text>
+              <rect class="actor-box" x="30" y="110" width="190" height="200" rx="14"/>
+              <rect class="screen" x="48" y="128" width="154" height="104" rx="6"/>
+              <g class="term" aria-hidden="true">
+                <rect x="60" y="142" width="70" height="4" rx="2"/>
+                <rect x="60" y="154" width="112" height="4" rx="2"/>
+                <rect x="60" y="166" width="48" height="4" rx="2"/>
+                <rect x="60" y="178" width="92" height="4" rx="2"/>
+                <rect x="60" y="190" width="64" height="4" rx="2"/>
+                <rect class="cur" x="60" y="204" width="8" height="11" rx="1"/>
+              </g>
+              <rect class="stand" x="110" y="232" width="30" height="8" rx="2"/>
+              <text class="actor-sub" x="125" y="330">attacker VM · lab</text>
+            </g>
+
+            <!-- Victim -->
+            <g class="actor victim">
+              <text class="actor-title" x="655" y="58">Victim (Windows 7)</text>
+              <rect class="actor-box" x="540" y="70" width="230" height="280" rx="14"/>
+              <rect class="desk" x="555" y="100" width="200" height="225" rx="6"/>
+              <rect class="desk-ico" x="563" y="108" width="14" height="12" rx="2"/>
+              <rect class="desk-ico" x="563" y="128" width="14" height="12" rx="2"/>
+              <rect class="taskbar" x="555" y="311" width="200" height="14"/>
+              <circle class="start" cx="566" cy="318" r="4.5"/>
+              <text class="actor-sub" x="655" y="368">training target VM · lab</text>
+            </g>
+
+            <!-- dynamic scene caption -->
+            <text id="caption" class="caption c-info" x="400" y="30"></text>
+          </g>
+
+          <!-- ===== Effects layer (rebuilt on every phase) ===== -->
+          <g id="fx"></g>
+        </svg>
+      </div>
+
+      <div class="feed-head"><span>EVENT FEED · SIMULATED</span><span id="feedMode"></span></div>
+      <ol class="feed" id="feed" aria-live="polite"></ol>
+
+      <div class="nav">
+        <button type="button" class="btn" id="prev">← Previous</button>
+        <span class="counter" id="counter">1 / 6</span>
+        <button type="button" class="btn" id="next">Next →</button>
+      </div>
+    </section>
+
+    <!-- ===================== SIDE PANEL ===================== -->
+    <aside class="card panel" aria-live="polite">
+      <div class="p-phase" id="pPhase"></div>
+      <h2 id="pTitle"></h2>
+      <div class="tags-cap">MITRE ATT&amp;CK REFERENCE</div>
+      <div class="tags" id="pTags"></div>
+
+      <section class="p-sec">
+        <h3><span class="k">A</span>Concept</h3>
+        <p id="pConcept"></p>
+      </section>
+      <section class="p-sec what">
+        <h3><span class="k">B</span><span id="pWhatH">What happens</span></h3>
+        <p id="pWhat"></p>
+      </section>
+      <section class="p-sec mit">
+        <h3><span class="k">C</span>Mitigation</h3>
+        <ul id="pMit"></ul>
+      </section>
+      <section class="p-sec sig">
+        <h3>SOC detection signals</h3>
+        <ul id="pSig"></ul>
+      </section>
+    </aside>
+  </main>
+</div>
+
+<footer class="footer" role="note">⚠ Educational content — isolated lab, for study and defense purposes only.</footer>
+
+<script>
+(() => {
+'use strict';
+
+/* =========================================================
+   TEACHING CONTENT FOR THE 6 PHASES
+   (side panel text; each phase's animation is further below)
+   ========================================================= */
+const CONTENT = [
+  {
+    short:'Lure delivery', title:'Lure delivery',
+    tags:['T1566 · Phishing','T1204 · User Execution'],
+    concept:'The chain starts with social engineering: the victim is persuaded to open a file that looks legitimate. No technical flaw is needed — the weak link being exploited is the user’s trust.',
+    atk:'A lure file travels from the Attacker to the Victim. The user double-clicks it, the icon blinks and a new process starts, running with that user’s permissions.',
+    def:'The file arrives, but the application allowlisting policy only permits approved executables: execution is denied before any process starts, and the block becomes an alert in the SOC.',
+    mit:[
+      {t:'Security awareness / anti-phishing training', d:'Users who are suspicious and report it break the chain at the very first link.'},
+      {t:'Application allowlisting (e.g., AppLocker)', d:'Only explicitly approved software can run.', key:true},
+      {t:'Attachment and download filtering', d:'Block executables and double extensions at the mail gateway and proxy.'},
+      {t:'Show file extensions', d:'“invoice.pdf.exe” no longer passes for a PDF.'}
+    ],
+    signals:[
+      'Executable launched from Downloads or temporary folders',
+      'Unusual child process of a browser/mail client (Event 4688 / Sysmon 1)',
+      'File with a double extension or an icon that mimics a document'
+    ]
+  },
+  {
+    short:'Connection', title:'Connection established',
+    tags:['TA0011 · Command and Control','T1571 · Non-Standard Port'],
+    concept:'Instead of the attacker “breaking in”, the victim itself calls out (a reverse connection, or callback). Since many networks only filter inbound traffic, the outbound connection goes through.',
+    atk:'A pulse leaves the Victim and reaches the Attacker, who was simply waiting. The channel locks in and the “session open” label appears: from here on there is remote control of the machine.',
+    def:'The egress firewall only allows expected destinations and ports. The callback hits the firewall and is dropped (DROP): the session never forms and every attempt is logged.',
+    mit:[
+      {t:'Egress filtering / firewall', d:'Deny by default; allow only the destinations and ports that are needed.', key:true},
+      {t:'Mandatory proxy with inspection', d:'Direct traffic to the outside network is blocked.'},
+      {t:'Network segmentation', d:'Workstations cannot talk freely to any host.'},
+      {t:'IDS/IPS', d:'Signatures and anomalies typical of command-and-control channels.'}
+    ],
+    signals:[
+      'Outbound connection to an unusual IP/port (Sysmon 3)',
+      'Newly created process opening a network connection right after it starts',
+      'Periodic, regular traffic following a “beacon” pattern'
+    ]
+  },
+  {
+    short:'Stabilization', title:'Stabilization (migration)',
+    tags:['T1055 · Process Injection'],
+    concept:'The lure process is fragile: if the user closes it, the session drops. So the attacker moves their code into a stable, legitimate process — what is called migration.',
+    atk:'The session core (the glowing dot) leaves the lure process and merges into a system process. The lure can be closed: the session stays alive, now disguised.',
+    def:'Behavioral EDR recognizes the pattern — one process writing into another’s memory and creating a thread in it. The action is stopped halfway, the process is isolated and the session drops.',
+    mit:[
+      {t:'Behavioral EDR', d:'Detects and blocks cross-process injection in real time.', key:true},
+      {t:'OS memory protections', d:'DEP, ASLR and protected processes make injection harder.'},
+      {t:'Cross-process access telemetry', d:'Sysmon with rules for access to sensitive processes.'},
+      {t:'Host isolation', d:'Contain the machine as soon as the alert fires.'}
+    ],
+    signals:[
+      'Sysmon 8 — CreateRemoteThread into another process',
+      'Sysmon 10 — memory access to a sensitive process',
+      'Legitimate process making network connections that are unusual for it'
+    ]
+  },
+  {
+    short:'Escalation', title:'Privilege escalation',
+    tags:['T1548.002 · Bypass UAC','T1068 · Exploitation for Privilege Escalation'],
+    concept:'As a standard user, the attacker’s reach is limited. They try to climb to Administrator or SYSTEM — bypassing UAC through misconfigured trusted components or exploiting unpatched flaws.',
+    atk:'The meter rises from “Standard user” up to the UAC padlock. Instead of opening it, the flow goes around it through a trusted shortcut and reaches the top: SYSTEM.',
+    def:'With UAC set to “Always notify”, a patched system and a user without administrator rights, the bypass finds no gap: the meter stays stuck at the standard-user level.',
+    mit:[
+      {t:'UAC at the highest level (“Always notify”)', d:'Closes the silent-elevation shortcuts.', key:true},
+      {t:'Up-to-date patching', d:'Known elevation flaws stop existing. Windows 7 has been unsupported since 2020 → migrate.', key:true},
+      {t:'Least privilege', d:'Everyday user without local admin; separate administrative accounts.', key:true},
+      {t:'Unique local passwords (e.g., LAPS)', d:'Prevents one compromised local admin from opening every machine.'}
+    ],
+    signals:[
+      'Event 4672 — special privileges assigned to an unexpected logon',
+      'High-integrity process spawned by a medium-integrity parent',
+      'Changes to registry keys used by auto-elevating binaries'
+    ]
+  },
+  {
+    short:'Exfiltration', title:'Data exfiltration & spying',
+    tags:['T1005 · Data from Local System','T1113 · Screen Capture','T1056.001 · Keylogging','T1041 · Exfiltration Over C2 Channel'],
+    concept:'With high privileges, the attacker collects whatever has value — files, what appears on screen and what is typed, including passwords — and sends it all through the channel that is already open.',
+    atk:'File, eye (screen) and keyboard icons leave the Victim in a queue and reach the Attacker. The counters go up with every stolen item.',
+    def:'DLP inspects outbound traffic and stops sensitive data halfway; EDR blocks keystroke capture; and with MFA, a stolen password alone opens no doors.',
+    mit:[
+      {t:'DLP (data loss prevention)', d:'Classifies and blocks sensitive data leaving the network.', key:true},
+      {t:'MFA on every access', d:'A captured password is no longer enough.', key:true},
+      {t:'EDR', d:'Detects keystroke and screen capture by unexpected processes.', key:true},
+      {t:'Encryption of data at rest', d:'A copied file is worthless without the key.'}
+    ],
+    signals:[
+      'Abnormal outbound volume for a workstation',
+      'Process reading many user files in sequence',
+      'Keyboard hooks or screen captures by an unexpected process'
+    ]
+  },
+  {
+    short:'Persistence', title:'Persistence',
+    tags:['T1543.003 · Windows Service','T1547.001 · Registry Run Keys','T1053.005 · Scheduled Task'],
+    concept:'To avoid needing a new lure, the attacker leaves behind a mechanism that brings access back on its own — a service, a scheduled task or a startup key.',
+    atk:'A gear is pinned to the Victim. The machine reboots and the session drops… but as soon as the system comes back, the gear fires and the connection re-establishes by itself.',
+    def:'Continuous auditing sends the “new service” event to the SIEM. The item is investigated and removed; after the reboot, nothing connects back.',
+    mit:[
+      {t:'Audit services, scheduled tasks and Run/RunOnce keys', d:'Compare periodically against a known baseline (e.g., Autoruns).', key:true},
+      {t:'Centralized logging (SIEM)', d:'Service/task creation events raise alerts, even if the local log is wiped.', key:true},
+      {t:'Change control', d:'A service installed outside an approved window = investigation.'},
+      {t:'Reimage the compromised host', d:'Removing one item does not guarantee there are no others.'}
+    ],
+    signals:[
+      'Event 7045 / 4697 — new service installed',
+      'Event 4698 — scheduled task created',
+      'Sysmon 13 — value written to a Run key'
+    ]
+  }
+];
+
+/* =========================================================
+   SVG / ANIMATION UTILITIES
+   ========================================================= */
+const $ = s => document.querySelector(s);
+const NS = 'http://www.w3.org/2000/svg';
+const fx = $('#fx');
+const feed = $('#feed');
+const captionEl = $('#caption');
+const SPEED = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.35 : 1;
+const CANCEL = Symbol('cancel');
+const A = [220, 210];   // Attacker's network port
+const V = [540, 210];   // Victim's network port
+let lines = null;       // session-lines layer (sits below the icons)
+let run = null;         // current animation run
+
+/** Creates an SVG element with attributes. */
+function el(tag, attrs = {}, parent = fx, text){
+  const n = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  if (text != null) n.textContent = text;
+  if (parent) parent.appendChild(n);
+  return n;
+}
+const at = (x, y) => `translate(${x}px, ${y}px)`;
+function place(n, x, y){ n.style.transform = at(x, y); return n; }
+
+/** Icon centered at (x,y). g = position; g.inner = scale/opacity effects. */
+function icon(sym, x, y, size = 30, tone = 'info', extra = ''){
+  const g = place(el('g', { class:`ico c-${tone} ${extra}` }), x, y);
+  g.inner = el('g', { class:'ico-in' }, g);
+  el('use', { href:`#${sym}`, x:-size/2, y:-size/2, width:size, height:size }, g.inner);
+  return g;
+}
+/** Network "packet": a glowing dot. */
+function packet(x, y, tone = 'atk'){
+  const g = place(el('g', { class:`packet c-${tone}` }), x, y);
+  g.inner = el('g', { class:'ico-in' }, g);
+  el('circle', { r:11, class:'halo' }, g.inner);
+  el('circle', { r:5.5 }, g.inner);
+  return g;
+}
+function label(x, y, text, tone = 'muted', extra = ''){
+  return el('text', { x, y, class:`lbl c-${tone} ${extra}` }, fx, text);
+}
+/** Process box. */
+function chip(x, y, w, text, tone = 'info'){
+  const g = place(el('g', { class:`chip c-${tone}` }), x, y);
+  g.inner = el('g', { class:'ico-in' }, g);
+  el('rect', { x:-w/2, y:-16, width:w, height:32, rx:7 }, g.inner);
+  el('text', { x:0, y:4 }, g.inner, text);
+  return g;
+}
+/** Text badge with automatic width. */
+function badge(x, y, text, tone = 'info'){
+  const g = place(el('g', { class:`badge c-${tone}` }), x, y);
+  g.inner = el('g', { class:'ico-in' }, g);
+  const r = el('rect', { y:-11, height:22, rx:11 }, g.inner);
+  const t = el('text', { x:0, y:4 }, g.inner, text);
+  let w = 0;
+  try { w = t.getComputedTextLength(); } catch (e) { /* ignore */ }
+  if (!w) w = text.length * 6.4;
+  w += 20;
+  r.setAttribute('x', -w/2); r.setAttribute('width', w);
+  return g;
+}
+function sessionLine(){ return el('line', { x1:A[0], y1:A[1], x2:V[0], y2:V[1], class:'session' }, lines); }
+function link(x, y){ return el('line', { x1:V[0], y1:V[1], x2:x, y2:y, class:'session thin' }, lines); }
+function caption(text, tone = 'info'){
+  captionEl.textContent = text;
+  captionEl.setAttribute('class', `caption c-${tone}`);
+}
+/** Line in the event feed, timestamped relative to the start of the scene. */
+function log(msg, tone = 'info'){
+  const li = document.createElement('li');
+  li.className = tone;
+  const ts = document.createElement('span');
+  ts.className = 'ts';
+  const t = run ? (performance.now() - run.t0) / 1000 : 0;
+  ts.textContent = `T+${t.toFixed(1).padStart(4, '0')}s`;
+  li.append(ts, document.createTextNode(msg));
+  feed.appendChild(li);
+  feed.scrollTop = feed.scrollHeight;
+}
+
+/**
+ * Run = one execution of a scene. Every wait goes through run.wait(); when the
+ * phase changes, run.stop() cancels timers/animations and the scene function
+ * is interrupted at its next "await" (it throws CANCEL).
+ */
+class Run {
+  constructor(){ this.alive = true; this.anims = []; this.timers = new Map(); this.t0 = performance.now(); }
+  async wait(x){
+    const p = typeof x === 'number'
+      ? new Promise(res => { const id = setTimeout(() => { this.timers.delete(id); res(); }, x * SPEED); this.timers.set(id, res); })
+      : x;
+    try { await p; } catch (e) { /* animation cancelled */ }
+    if (!this.alive) throw CANCEL;
+  }
+  pause(ms){ return this.wait(ms); }
+  anim(node, kf, opts = {}){
+    const a = node.animate(kf, { fill:'forwards', ...opts, duration:(opts.duration ?? 600) * SPEED });
+    this.anims.push(a);
+    return a;
+  }
+  /** Moves a group along a list of points, at constant speed by distance. */
+  move(node, pts, dur = 800, easing = 'ease-in-out'){
+    const d = [0];
+    for (let i = 1; i < pts.length; i++) d.push(d[i-1] + Math.hypot(pts[i][0]-pts[i-1][0], pts[i][1]-pts[i-1][1]));
+    const L = d[d.length-1] || 1;
+    const kf = pts.map((p, i) => ({ transform:at(p[0], p[1]), offset:d[i] / L }));
+    return this.wait(this.anim(node, kf, { duration:dur, easing }).finished);
+  }
+  pop(node){
+    this.anim(node.inner || node, [{ transform:'scale(0)', opacity:0 }, { transform:'scale(1)', opacity:1 }],
+      { duration:420, easing:'cubic-bezier(.34,1.56,.64,1)', fill:'none' });
+    return node;
+  }
+  fadeIn(node, d = 400){ this.anim(node, [{ opacity:0 }, { opacity:1 }], { duration:d }); return node; }
+  fadeOut(node, d = 400){ return this.anim(node, [{ opacity:0 }], { duration:d }); }
+  shake(node){
+    this.anim(node.inner || node, [0, -5, 5, -4, 4, 0].map(v => ({ transform:`translateX(${v}px)` })), { duration:450, fill:'none' });
+  }
+  /** Circular wave (impact / alert). */
+  ring(x, y, tone = 'info', size = 2.8){
+    const g = place(el('g', { class:`ringfx c-${tone}` }), x, y);
+    const c = el('circle', { r:10 }, g);
+    this.anim(c, [{ transform:'scale(.3)', opacity:1 }, { transform:`scale(${size})`, opacity:0 }], { duration:750, easing:'ease-out' });
+  }
+  stop(){
+    this.alive = false;
+    for (const [id, res] of this.timers){ clearTimeout(id); res(); }
+    this.timers.clear();
+    this.anims.forEach(a => { try { a.cancel(); } catch (e) { /* ignore */ } });
+  }
+}
+
+/** "Listening" rings (waiting for a connection). */
+function radar(x, y, tone = 'atk'){
+  const g = place(el('g', { class:`radar c-${tone}` }), x, y);
+  [0, .6, 1.2].forEach(dl => { const c = el('circle', { r:14 }, g); c.style.animationDelay = `${dl}s`; });
+  return g;
+}
+
+/* =========================================================
+   SCENES — one async function per phase.
+   Parameters: R (current Run), def (true = Defender View)
+   ========================================================= */
+
+/* ---------- Phase 1: lure delivery ---------- */
+async function stage1(R, def){
+  caption('Phase 1 — the lure file is delivered');
+  const file = R.pop(icon('i-file', 125, 180, 30, 'atk'));
+  log('Attacker prepares a legitimate-looking file (the “lure”).', 'atk');
+  await R.pause(800);
+  await R.move(file, [[125,180], A], 500);
+  log('Lure sent (e.g., attachment/link) — here, over the isolated lab network.', 'atk');
+  await R.move(file, [A, V], 1500, 'linear');
+  await R.move(file, [V, [615,160]], 500);
+  R.fadeIn(label(615, 192, 'invoice.pdf.exe', 'muted', 'small'));
+
+  // the user's cursor moves to the file
+  const cur = R.fadeIn(icon('i-cursor', 725, 290, 22, 'info'));
+  await R.move(cur, [[725,290], [626,172]], 900);
+  R.ring(615, 160, 'info');
+  log('User double-clicks the file.', 'info');
+  await R.pause(450);
+
+  if (!def){
+    file.classList.add('blink');
+    caption('User ran the lure', 'atk');
+    await R.pause(1300);
+    file.classList.remove('blink');
+    R.pop(chip(655, 262, 140, 'lure process', 'atk'));
+    log('New process running with the user’s permissions.', 'atk');
+    caption('Lure running — process active', 'atk');
+  } else {
+    R.pop(icon('i-shield', 672, 160, 40, 'def'));
+    log('[Allowlisting] Executable is not on the list of approved applications.', 'def');
+    await R.pause(450);
+    file.classList.add('denied');
+    R.pop(icon('i-x', 615, 160, 34, 'bad'));
+    R.ring(615, 160, 'bad');
+    R.pop(badge(655, 262, 'execution denied', 'def'));
+    caption('Allowlisting: execution blocked', 'def');
+    log('[SOC] Unauthorized application block logged and reported.', 'def');
+  }
+  await R.pause(600);
+}
+
+/* ---------- Phase 2: connection (callback) ---------- */
+async function stage2(R, def){
+  chip(655, 262, 140, 'lure process', 'atk');      // state carried over from phase 1
+  caption('Phase 2 — the victim “calls back”');
+  const rd = radar(125, 180);
+  const waitLbl = label(125, 266, 'waiting for connection…', 'atk', 'small');
+  log('The attacker just waits: it is the victim that starts the connection.', 'atk');
+  await R.pause(900);
+
+  let fwX = 0;
+  if (def){
+    R.pop(icon('i-wall', 380, 210, 46, 'def'));
+    R.fadeIn(label(380, 176, 'egress firewall', 'def', 'small'));
+    log('[FW] Egress policy: deny by default, allow only what is needed.', 'def');
+    fwX = 406;
+    await R.pause(600);
+  }
+
+  const tries = def ? 3 : 2;
+  for (let i = 0; i < tries; i++){
+    const pk = R.pop(packet(655, 245, 'atk'));
+    await R.move(pk, [[655,245], [600,210], V], 450);
+    if (!def){
+      await R.move(pk, [V, A], 1000, 'linear');
+      pk.remove(); R.ring(A[0], A[1], 'atk');
+      log(i === 0 ? 'Callback received by the attacker.' : 'Channel confirmed in both directions.', 'atk');
+    } else {
+      await R.move(pk, [V, [fwX,210]], 650, 'linear');
+      pk.remove(); R.ring(fwX, 210, 'bad');
+      log(`[FW] DROP — outbound attempt ${i+1} blocked (destination not allowed).`, 'def');
+    }
+    await R.pause(250);
+  }
+
+  if (!def){
+    rd.remove();
+    waitLbl.textContent = 'session #1 active';
+    R.fadeIn(sessionLine()); R.fadeIn(link(655, 246));
+    R.pop(badge(380, 186, 'SESSION OPEN', 'atk'));
+    caption('Callback complete — session open', 'atk');
+    log('Channel established: the attacker now controls the machine remotely.', 'atk');
+  } else {
+    waitLbl.textContent = 'no connection received';
+    R.pop(badge(380, 262, 'callback blocked', 'def'));
+    caption('Egress firewall: the session never forms', 'def');
+    log('[SOC] Alert: newly created process attempting an outbound connection.', 'def');
+  }
+  await R.pause(600);
+}
+
+/* ---------- Phase 3: stabilization / migration ---------- */
+async function stage3(R, def){
+  sessionLine();
+  const lk = link(600, 246);
+  const pa = chip(612, 262, 104, 'lure (fragile)', 'atk');
+  const pb = chip(690, 150, 122, 'system process', 'info');
+  caption('Phase 3 — stabilize the session');
+  log('The lure process is fragile: if the user closes it, the session drops.', 'info');
+
+  if (def){
+    R.pop(icon('i-eye', 590, 116, 26, 'def', 'scan'));
+    R.fadeIn(label(590, 140, 'EDR', 'def', 'small'));
+    log('[EDR] Monitoring cross-process behavior.', 'def');
+  }
+  await R.pause(900);
+
+  const core = R.pop(packet(612, 262, 'atk'));
+  log('Attempt: move the session into a stable process.', 'atk');
+  await R.pause(400);
+
+  if (!def){
+    await R.move(core, [[612,262], [640,225], [668,190], [690,152]], 1500);
+    pb.classList.add('infected');
+    R.ring(690, 150, 'warn');
+    R.fadeOut(core, 300);
+    R.fadeOut(lk, 300);
+    R.fadeIn(link(629, 156));
+    log('The session now lives inside the legitimate process.', 'atk');
+    await R.pause(700);
+    R.anim(pa, [{ opacity:.22 }], { duration:600 });
+    R.pop(badge(655, 300, 'lure closed · session live', 'atk'));
+    caption('Migration complete — session disguised', 'atk');
+    log('The user closes the lure — the session carries on in the legitimate process.', 'atk');
+  } else {
+    await R.move(core, [[612,262], [640,225]], 700);
+    core.classList.replace('c-atk', 'c-bad');
+    R.fadeIn(el('line', { x1:590, y1:130, x2:640, y2:225, class:'beam' }));
+    R.ring(640, 225, 'bad');
+    R.pop(badge(655, 300, 'EDR: injection detected', 'def'));
+    log('[EDR] Memory write + remote thread into another process → blocked.', 'def');
+    await R.pause(800);
+    pa.classList.add('quarantine');
+    R.pop(icon('i-x', 612, 262, 30, 'bad'));
+    R.fadeOut(core, 300);
+    lines.querySelectorAll('.session').forEach(l => { l.classList.add('cut'); R.fadeOut(l, 1200); });
+    caption('Process isolated — session terminated', 'def');
+    log('[SOC] Host contained for analysis; attacker session terminated.', 'def');
+  }
+  await R.pause(600);
+}
+
+/* ---------- Phase 4: privilege escalation ---------- */
+async function stage4(R, def){
+  sessionLine();
+  caption('Phase 4 — climb the privilege ladder');
+
+  // vertical privilege meter
+  const X = 700, TOP = 110, BOT = 285, H = BOT - TOP;
+  const yf = f => BOT - f * H;
+  const g = el('g', { class:'meter' });
+  el('rect', { x:X-11, y:TOP, width:22, height:H, rx:5, class:'meter-bg' }, g);
+  const fill = el('rect', { x:X-9, y:TOP+2, width:18, height:H-2, rx:4, class:'meter-fill' }, g);
+  fill.style.transform = 'scaleY(0.02)';
+  const lv = {};
+  [['user','Standard user',.14], ['uac','UAC',.44], ['admin','Administrator',.70], ['sys','SYSTEM',.92]].forEach(([k, t, f]) => {
+    el('line', { x1:X-15, x2:X+15, y1:yf(f), y2:yf(f), class:'tick' }, g);
+    lv[k] = el('text', { x:X-22, y:yf(f)+4, class:'meter-lbl' }, g, t);
+  });
+  const yU = yf(.44);
+  const lockBg = el('circle', { cx:X, cy:yU, r:16, class:'lock-bg c-warn' }, g);
+  const lock = icon('i-lock', X, yU, 22, 'warn');
+  const fillTo = (f, d) => R.wait(R.anim(fill, [{ transform:`scaleY(${f})` }], { duration:d, easing:'ease-in-out' }).finished);
+
+  await R.pause(500);
+  await fillTo(.14, 900);
+  lv.user.classList.add(def ? 'safe' : 'hit');
+  log('Current session: standard user — limited reach.', 'info');
+  await R.pause(700);
+  await fillTo(.34, 800);
+  R.shake(lock);
+  log('UAC padlock: administrative actions require consent.', 'warn');
+  await R.pause(600);
+
+  // bypass path around the padlock
+  const path = el('path', { d:`M${X+11} ${yU+24} C ${X+54} ${yU+24}, ${X+54} ${yU-24}, ${X+11} ${yU-24}`, class:`bypass c-${def ? 'bad' : 'atk'}` });
+  const L = path.getTotalLength();
+  path.style.strokeDasharray = L;
+  path.style.strokeDashoffset = L;
+
+  if (!def){
+    log('Bypass: abuse of a trusted component that elevates itself (concept).', 'atk');
+    R.anim(path, [{ strokeDashoffset:L }, { strokeDashoffset:0 }], { duration:900, easing:'ease-in-out' });
+    const orb = R.pop(packet(X+11, yU+24, 'atk'));
+    const pts = [];
+    for (let k = 0; k <= 24; k++){ const p = path.getPointAtLength(L * k / 24); pts.push([p.x, p.y]); }
+    await R.move(orb, pts, 900);
+    R.fadeOut(orb, 250);
+    R.anim(lock, [{ opacity:.25 }], { duration:400 });
+    R.anim(lockBg, [{ opacity:.25 }], { duration:400 });
+    lv.uac.classList.add('hit');
+    await fillTo(.70, 700);
+    lv.admin.classList.add('hit');
+    log('Administrator level reached.', 'atk');
+    await R.pause(300);
+    await fillTo(.96, 700);
+    lv.sys.classList.add('hit');
+    fill.classList.add('max');
+    R.ring(X, yf(.92), 'atk');
+    R.pop(badge(655, 300, 'UAC bypassed → SYSTEM', 'atk'));
+    caption('Maximum privilege: SYSTEM', 'atk');
+    log('Full control of the operating system (SYSTEM).', 'atk');
+  } else {
+    lock.classList.replace('c-warn', 'c-def');
+    lockBg.classList.replace('c-warn', 'c-def');
+    lv.uac.classList.add('safe');
+    log('[UAC] “Always notify” level: no silent elevation.', 'def');
+    R.anim(path, [{ strokeDashoffset:L }, { strokeDashoffset:L * .5 }], { duration:700 });
+    await R.pause(700);
+    R.ring(X+44, yU, 'bad');
+    R.fadeOut(path, 500);
+    log('[Patch] System up to date: the known flaw is already fixed.', 'def');
+    await R.pause(500);
+    await fillTo(.14, 700);
+    log('[IAM] Account without local admin — principle of least privilege.', 'def');
+    R.pop(badge(655, 300, 'elevation blocked', 'def'));
+    caption('Escalation blocked — still a standard user', 'def');
+  }
+  await R.pause(600);
+}
+
+/* ---------- Phase 5: data exfiltration & spying ---------- */
+async function stage5(R, def){
+  sessionLine(); link(629, 140);
+  chip(690, 140, 122, 'system process', 'info').classList.add('infected');
+  caption('Phase 5 — collect and send data');
+
+  const kinds = { file:['i-file','files'], eye:['i-eye','screenshots'], key:['i-key','keystrokes'] };
+  const counts = { file:0, eye:0, key:0 };
+  const ctext = {};
+  let y = 256;
+  for (const k of Object.keys(kinds)){ ctext[k] = label(42, y, '', 'atk', 'small left'); y += 17; }
+  const upd = () => { for (const k in kinds) ctext[k].textContent = `${kinds[k][1].padEnd(17, '.')} ${counts[k]}`; };
+  upd();
+
+  if (def){
+    R.pop(icon('i-shield', 380, 210, 42, 'def'));
+    R.fadeIn(label(380, 178, 'DLP', 'def'));
+    log('[DLP] Inspecting outbound traffic for sensitive data.', 'def');
+  } else {
+    log('With high privileges, the attacker collects files, screen and keyboard.', 'atk');
+  }
+  await R.pause(700);
+
+  const logged = new Set();
+  const once = (key, msg, tone) => { if (!logged.has(key)){ logged.add(key); log(msg, tone); } };
+
+  // each item "flies" from the Victim to the Attacker (or gets blocked)
+  const fly = async (k, delay) => {
+    await R.pause(delay);
+    const ic = R.pop(icon(kinds[k][0], 655, 215, 26, 'atk'));
+    await R.pause(250);
+    if (def && k === 'key'){
+      R.ring(655, 215, 'bad');
+      const x = R.pop(icon('i-x', 655, 215, 30, 'bad'));
+      once('edr', '[EDR] Keystroke capture by an unexpected process → blocked.', 'def');
+      await R.pause(500);
+      R.fadeOut(ic, 300); R.fadeOut(x, 300);
+      return;
+    }
+    await R.move(ic, [[655,215], V], 450);
+    if (def){
+      await R.move(ic, [V, [360,210]], 800, 'linear');
+      R.ring(360, 210, 'bad');
+      R.fadeOut(ic, 200);
+      once('dlp' + k, `[DLP] ${kinds[k][1]} blocked on the way out.`, 'def');
+      return;
+    }
+    await R.move(ic, [V, A, [125,180]], 1300, 'linear');
+    ic.remove();
+    counts[k]++; upd();
+    R.ring(125, 180, 'atk', 2);
+    once('atk' + k, `Received by the attacker: ${kinds[k][1]}.`, 'atk');
+  };
+
+  const order = ['file', 'eye', 'key', 'file', 'eye', 'key'];
+  await Promise.all(order.map((k, i) => fly(k, i * 650)));
+  await R.pause(300);
+
+  if (!def){
+    R.pop(badge(380, 186, 'exfiltration in progress', 'atk'));
+    caption('Data exfiltrated over the session channel', 'atk');
+    log('Files, screens and keystrokes (passwords included) in the attacker’s hands.', 'atk');
+  } else {
+    R.pop(badge(380, 262, 'MFA: a password alone ≠ access', 'def'));
+    caption('Exfiltration stopped — nothing reached the attacker', 'def');
+    log('[IAM] MFA enabled: even a captured password does not open a session.', 'def');
+  }
+  await R.pause(600);
+}
+
+/* ---------- Phase 6: persistence ---------- */
+async function reboot(R){
+  const ov = el('g', { class:'overlay' });
+  el('rect', { x:555, y:100, width:200, height:225, rx:6, class:'ov' }, ov);
+  ov.appendChild(icon('i-power', 655, 178, 34, 'warn'));
+  el('text', { x:655, y:222, class:'lbl c-warn' }, ov, 'REBOOTING…');
+  el('rect', { x:600, y:236, width:110, height:4, rx:2, class:'bar-bg' }, ov);
+  const bar = el('rect', { x:600, y:236, width:110, height:4, rx:2, class:'bar' }, ov);
+  R.fadeIn(ov, 300);
+  R.anim(bar, [{ transform:'scaleX(0)' }, { transform:'scaleX(1)' }], { duration:1800, easing:'linear' });
+  await R.pause(1900);
+  R.fadeOut(ov, 300);
+  await R.pause(320);
+  ov.remove();
+}
+
+async function stage6(R, def){
+  const s = sessionLine();
+  const lk = link(629, 262);
+  chip(690, 262, 122, 'system process', 'info').classList.add('infected');
+  caption('Phase 6 — make sure of the way back');
+  const cnt = label(125, 266, 'reconnections: 0', 'atk', 'small');
+  await R.pause(600);
+
+  const gear = R.pop(icon('i-gear', 700, 150, 40, 'atk', 'spin'));
+  const gl = R.fadeIn(label(700, 190, 'disguised service', 'atk', 'small'));
+  log('Auto-start mechanism installed (e.g., a service).', 'atk');
+  await R.pause(1100);
+
+  if (!def){
+    for (let c = 1; c <= 2; c++){
+      caption('Victim reboots — session lost', 'warn');
+      log('Machine reboot: the current session drops.', 'info');
+      R.fadeOut(s, 300); R.fadeOut(lk, 300);
+      await reboot(R);
+      log('The system comes back and the service starts on its own.', 'atk');
+      R.ring(700, 150, 'atk');
+      const pk = R.pop(packet(700, 150, 'atk'));
+      await R.move(pk, [[700,150], V, A], 1300, 'ease-in');
+      pk.remove();
+      R.ring(A[0], A[1], 'atk');
+      R.fadeIn(s, 300); R.fadeIn(lk, 300);
+      cnt.textContent = `reconnections: ${c}`;
+      caption('Connection re-established automatically', 'atk');
+      log(`Automatic callback #${c}: access handed back to the attacker.`, 'atk');
+      await R.pause(1300);
+    }
+    R.pop(badge(380, 186, 'persistent access', 'atk'));
+  } else {
+    const mag = R.pop(icon('i-search', 600, 290, 30, 'def'));
+    log('[Audit] Sweeping services, scheduled tasks and Run keys…', 'def');
+    await R.move(mag, [[600,290], [600,180], [650,128], [700,150]], 1600);
+    R.ring(700, 150, 'bad');
+    R.pop(badge(655, 300, 'SIEM: new service (7045)', 'def'));
+    log('[SIEM] Event 7045: service installed outside the change window.', 'def');
+    await R.pause(900);
+    gear.classList.remove('spin');
+    gear.classList.add('denied');
+    const x = R.pop(icon('i-x', 700, 150, 34, 'bad'));
+    log('[SOC] Service investigated and removed; host compared against baseline.', 'def');
+    await R.pause(800);
+    [gear, x, gl, mag].forEach(n => R.fadeOut(n, 400));
+    caption('Verification reboot', 'warn');
+    R.fadeOut(s, 300); R.fadeOut(lk, 300);
+    await reboot(R);
+    await R.pause(900);
+    cnt.textContent = 'no callback';
+    caption('No reconnection after the reboot', 'def');
+    log('[SOC] No outbound connection after boot — persistence removed.', 'def');
+    R.pop(badge(380, 186, 'persistence removed', 'def'));
+  }
+  await R.pause(600);
+}
+
+const STAGES = CONTENT.map((c, i) => ({ ...c, play:[stage1, stage2, stage3, stage4, stage5, stage6][i] }));
+
+/* =========================================================
+   STATE, NAVIGATION AND UI RENDERING
+   ========================================================= */
+let idx = 0;
+let mode = 'atk';
+let autoplay = false;
+let autoToken = 0;
+const delay = ms => new Promise(r => setTimeout(r, ms));
+
+// build the timeline
+const tl = $('#tl');
+const tlButtons = STAGES.map((s, i) => {
+  const li = document.createElement('li');
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'tl-step';
+  // built via DOM (no innerHTML) — compatible with the CSP/Trusted Types
+  const dot = document.createElement('span'); dot.className = 'dot'; dot.textContent = String(i + 1);
+  const lab = document.createElement('span'); lab.className = 'tl-label'; lab.textContent = s.short;
+  b.append(dot, lab);
+  b.setAttribute('aria-label', `Phase ${i + 1}: ${s.title}`);
+  b.addEventListener('click', () => show(i));
+  li.appendChild(b);
+  tl.appendChild(li);
+  return b;
+});
+
+/** Updates everything that is not animation: timeline, panel, titles, buttons. */
+function renderChrome(){
+  const s = STAGES[idx];
+  const def = mode === 'def';
+
+  tlButtons.forEach((b, i) => {
+    b.classList.toggle('active', i === idx);
+    b.classList.toggle('done', i < idx);
+    if (i === idx) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
+  });
+  $('#tlFill').style.width = `${(idx / (STAGES.length - 1)) * 100}%`;
+
+  $('#cardPhase').textContent = `PHASE ${idx + 1}/${STAGES.length}`;
+  $('#cardTitle').textContent = s.title;
+  $('#modeChip').textContent = def ? 'DEFENDER' : 'ATTACKER';
+  $('#feedMode').textContent = def ? 'VIEW: DEFENDER' : 'VIEW: ATTACKER';
+  $('#counter').textContent = `${idx + 1} / ${STAGES.length}`;
+  $('#prev').disabled = idx === 0;
+  $('#next').disabled = idx === STAGES.length - 1;
+
+  $('#pPhase').textContent = `PHASE ${idx + 1} OF ${STAGES.length}`;
+  $('#pTitle').textContent = s.title;
+  const tags = $('#pTags');
+  tags.replaceChildren(...s.tags.map(t => { const sp = document.createElement('span'); sp.className = 'tag'; sp.textContent = t; return sp; }));
+  $('#pConcept').textContent = s.concept;
+  $('#pWhatH').textContent = def ? 'What happens — with the control in place' : 'What happens';
+  $('#pWhat').textContent = def ? s.def : s.atk;
+
+  // mitigation: in the Defender View, highlight the control(s) that block the phase
+  const mit = $('#pMit');
+  mit.replaceChildren(...s.mit.map(m => {
+    const li = document.createElement('li');
+    if (def && m.key) li.className = 'on';
+    const b = document.createElement('b'); b.textContent = m.t;
+    const sp = document.createElement('span'); sp.textContent = m.d;
+    li.append(b, sp);
+    return li;
+  }));
+  const sig = $('#pSig');
+  sig.replaceChildren(...s.signals.map(t => { const li = document.createElement('li'); li.textContent = t; return li; }));
+
+  const note = $('#modeNote');
+  const nb = document.createElement('b');
+  nb.textContent = def ? 'Defender View:' : 'Attacker View:';
+  note.replaceChildren(nb, document.createTextNode(def
+    ? ' each scene assumes the attacker reached that phase and shows the control that stops it.'
+    : ' shows how the phase unfolds when no control is in place.'));
+}
+
+/** Shows phase i and runs its animation. Returns true if it finished without interruption. */
+async function show(i, keepAuto = false){
+  if (!keepAuto) stopAuto();
+  idx = Math.max(0, Math.min(STAGES.length - 1, i));
+  renderChrome();
+  if (run) run.stop();
+  fx.replaceChildren();
+  feed.replaceChildren();
+  caption('');
+  lines = el('g', { class:'lines' }, fx);
+  const r = run = new Run();
+  try {
+    await STAGES[idx].play(r, mode === 'def');
+    return true;
+  } catch (e){
+    if (e !== CANCEL) console.error(e);
+    return false;
+  }
+}
+
+/** Plays every phase in sequence, starting at "start". */
+async function playAll(start = 0){
+  const my = ++autoToken;
+  autoplay = true;
+  updatePlayBtn();
+  for (let i = start; i < STAGES.length; i++){
+    await show(i, true);
+    if (my !== autoToken) return;
+    if (i < STAGES.length - 1){
+      await delay(1800 * SPEED);
+      if (my !== autoToken) return;
+    }
+  }
+  stopAuto();
+}
+function stopAuto(){
+  if (!autoplay) return;
+  autoplay = false;
+  autoToken++;
+  updatePlayBtn();
+}
+function updatePlayBtn(){
+  const b = $('#btnPlay');
+  b.textContent = autoplay ? '■ Stop' : '▶ Play all';
+  b.classList.toggle('playing', autoplay);
+}
+
+function setMode(m){
+  if (m === mode) return;
+  mode = m;
+  document.body.dataset.mode = m;
+  $('#mAtk').setAttribute('aria-pressed', String(m === 'atk'));
+  $('#mDef').setAttribute('aria-pressed', String(m === 'def'));
+  // replay the current phase in the new view (keeping autoplay running, if active)
+  if (autoplay) playAll(idx); else show(idx);
+}
+
+/* ---------- events ---------- */
+$('#prev').addEventListener('click', () => show(idx - 1));
+$('#next').addEventListener('click', () => show(idx + 1));
+$('#btnReplay').addEventListener('click', () => show(idx));
+$('#btnPlay').addEventListener('click', () => autoplay ? stopAuto() : playAll(0));
+$('#mAtk').addEventListener('click', () => setMode('atk'));
+$('#mDef').addEventListener('click', () => setMode('def'));
+document.addEventListener('keydown', e => {
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.key === 'ArrowRight' && idx < STAGES.length - 1) show(idx + 1);
+  if (e.key === 'ArrowLeft' && idx > 0) show(idx - 1);
+});
+
+// start
+show(0);
+})();
+</script>
+</body>
+</html>
